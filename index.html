@@ -1,0 +1,827 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Rocket, Atom, Zap, Globe, Lock, Unlock, Clock, Trophy, Users, BarChart2, ChevronRight, RotateCcw, Star, Minimize, Maximize, PlayCircle, Shield, AlertTriangle, Flame, CloudLightning, CheckSquare, ListChecks } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection } from 'firebase/firestore';
+
+// --- DATA CÂU HỎI MỚI (1 câu/trạm, max 10đ/trạm, 1 câu đếm ý, 3 câu trắc nghiệm) ---
+const TEAM_DATA = {
+  "PHƯỢNG HOÀNG LỬA": [
+    {
+      id: "t1_s1", title: "TRẠM 1: KHỞI NGUỒN", type: "Trắc nghiệm",
+      story: "Phượng Hoàng sải cánh về thời điểm sơ khai. Hãy xác định tọa độ của nguyên tố.",
+      question: "Nguyên tố sodium (Na) thuộc chu kì mấy và nhóm nào trong bảng tuần hoàn?",
+      options: ["A. Chu kì 2, nhóm IA", "B. Chu kì 3, nhóm IA", "C. Chu kì 3, nhóm IIA", "D. Chu kì 4, nhóm IA"],
+      correct: 1 // B
+    },
+    {
+      id: "t1_s2", title: "TRẠM 2: BẢN CHẤT", type: "Trắc nghiệm",
+      story: "Phân tích hiện tượng tiếp xúc môi trường. Cần bảo vệ năng lượng lõi.",
+      question: "Khi cắt kim loại sodium (Na), bề mặt vừa cắt lấp lánh nhưng sẽ nhanh chóng xỉn đi. Nguyên nhân là do Na phản ứng chủ yếu với chất nào trong không khí ở nhiệt độ thường?",
+      options: ["A. Khí nitrogen (N₂)", "B. Khí oxygen (O₂) và hơi nước", "C. Khí carbon dioxide (CO₂)", "D. Khí hiếm argon (Ar)"],
+      correct: 1 // B
+    },
+    {
+      id: "t1_s3", title: "TRẠM 3: BÙNG NỔ", type: "Trắc nghiệm",
+      story: "Nhiệt lượng tỏa ra dữ dội khi va chạm với nước. Dấu hiệu nhận biết là gì?",
+      question: "Nhỏ vài giọt dung dịch phenolphtalein vào cốc nước, sau đó thả một mẩu kim loại potassium (K) vào. Hiện tượng quan sát được là:",
+      options: ["A. K chìm xuống, dung dịch không đổi màu", "B. K chạy trên mặt nước, bốc cháy, dung dịch chuyển màu hồng (đỏ)", "C. Dung dịch sủi bọt khí và chuyển sang màu xanh lam", "D. Không có hiện tượng sủi bọt khí"],
+      correct: 1 // B
+    },
+    {
+      id: "t1_s4", title: "TRẠM 4: ĐỜI SỐNG", type: "Đếm mệnh đề",
+      story: "Trạm cuối cùng! Tổng hợp dữ liệu để mở khóa không gian.",
+      question: "Cho các phát biểu sau về kim loại kiềm:",
+      statements: [
+        "(a) Để bảo quản kim loại kiềm, người ta thường ngâm chìm chúng trong dầu hỏa.",
+        "(b) Hợp kim lithium - aluminum siêu nhẹ được dùng trong kĩ thuật hàng không.",
+        "(c) Kim loại kiềm có thể được điều chế bằng phương pháp nhiệt luyện.",
+        "(d) Sodium hydrogencarbonate (NaHCO₃) được dùng làm thuốc giảm đau dạ dày."
+      ],
+      ask: "Số phát biểu ĐÚNG là:",
+      options: ["A. 1", "B. 2", "C. 3", "D. 4"],
+      correct: 2 // C. 3 (a, b, d đúng)
+    }
+  ],
+  "BẠCH LONG VƯƠNG": [
+    {
+      id: "t2_s1", title: "TRẠM 1: KHỞI NGUỒN", type: "Trắc nghiệm",
+      story: "Rồng Trắng bay lượn phân tích đặc điểm cấu hình electron.",
+      question: "Cấu hình electron lớp ngoài cùng chung của các nguyên tử kim loại kiềm là:",
+      options: ["A. ns²", "B. ns²np¹", "C. ns¹", "D. ns²np⁵"],
+      correct: 2 // C
+    },
+    {
+      id: "t2_s2", title: "TRẠM 2: BẢN CHẤT", type: "Trắc nghiệm",
+      story: "Biến thiên tuần hoàn diễn ra như thế nào qua các thời đại?",
+      question: "Theo chiều tăng dần của điện tích hạt nhân (từ Li đến Cs), nhiệt độ nóng chảy của các kim loại kiềm biến đổi như thế nào?",
+      options: ["A. Tăng dần", "B. Giảm dần", "C. Không đổi", "D. Tăng rồi giảm"],
+      correct: 1 // B
+    },
+    {
+      id: "t2_s3", title: "TRẠM 3: BÙNG NỔ", type: "Đếm mệnh đề",
+      story: "Đánh giá mức độ phản ứng với các hợp chất.",
+      question: "Cho các phát biểu sau về tính chất hóa học:",
+      statements: [
+        "(a) Trong các phản ứng hóa học, kim loại kiềm đóng vai trò là chất khử rất mạnh.",
+        "(b) Khí sinh ra khi kim loại kiềm tác dụng với nước là khí oxygen.",
+        "(c) Tính khử của các kim loại kiềm tăng dần từ lithium đến caesium.",
+        "(d) Hợp chất của sodium (Na) khi đốt cháy cho ngọn lửa màu vàng rực rỡ."
+      ],
+      ask: "Số phát biểu ĐÚNG là:",
+      options: ["A. 1", "B. 2", "C. 3", "D. 4"],
+      correct: 2 // C. 3 (a, c, d đúng)
+    },
+    {
+      id: "t2_s4", title: "TRẠM 4: ĐỜI SỐNG", type: "Trắc nghiệm",
+      story: "Xây dựng nhà máy sản xuất kim loại. Phương pháp nào là tối ưu?",
+      question: "Trong công nghiệp, người ta điều chế kim loại sodium (Na) bằng phương pháp nào sau đây?",
+      options: ["A. Điện phân dung dịch NaCl có màng ngăn", "B. Nhiệt luyện dùng khí CO khử Na₂O", "C. Thủy luyện", "D. Điện phân nóng chảy muối NaCl"],
+      correct: 3 // D
+    }
+  ],
+  "KỲ LÂN SẤM SÉT": [
+    {
+      id: "t3_s1", title: "TRẠM 1: KHỞI NGUỒN", type: "Trắc nghiệm",
+      story: "Sức mạnh sấm sét. Đo lường trọng lượng của các nguyên tố.",
+      question: "Trong các kim loại sau đây, kim loại nào nhẹ nhất (có khối lượng riêng nhỏ nhất)?",
+      options: ["A. Sodium (Na)", "B. Potassium (K)", "C. Lithium (Li)", "D. Rubidium (Rb)"],
+      correct: 2 // C
+    },
+    {
+      id: "t3_s2", title: "TRẠM 2: BẢN CHẤT", type: "Đếm mệnh đề",
+      story: "Kỳ Lân soi rọi cấu trúc bên trong. Dữ liệu nào khớp với kim loại kiềm?",
+      question: "Cho các phát biểu sau về tính chất vật lý:",
+      statements: [
+        "(a) Các kim loại kiềm đều có nhiệt độ nóng chảy và nhiệt độ sôi thấp.",
+        "(b) Kim loại kiềm có kiểu mạng tinh thể lập phương tâm diện.",
+        "(c) Kim loại sodium (Na) mềm đến mức có thể cắt dễ dàng bằng dao.",
+        "(d) Bán kính nguyên tử của kim loại kiềm lớn nhất so với các nguyên tố cùng chu kì."
+      ],
+      ask: "Số phát biểu ĐÚNG là:",
+      options: ["A. 1", "B. 2", "C. 3", "D. 4"],
+      correct: 2 // C. 3 (a, c, d đúng)
+    },
+    {
+      id: "t3_s3", title: "TRẠM 3: BÙNG NỔ", type: "Trắc nghiệm",
+      story: "Nhận biết nguyên tố qua phổ ngọn lửa.",
+      question: "Sự tạo thành ngọn lửa có màu đặc trưng là một cách nhận biết hợp chất kim loại kiềm. Hợp chất của potassium (K) khi đốt cho ngọn lửa màu gì?",
+      options: ["A. Vàng rực rỡ", "B. Đỏ tía", "C. Tím", "D. Xanh lục"],
+      correct: 2 // C
+    },
+    {
+      id: "t3_s4", title: "TRẠM 4: ĐỜI SỐNG", type: "Trắc nghiệm",
+      story: "Từ hóa chất đến y tế. Hợp chất nào giúp xoa dịu cơn đau?",
+      question: "Hợp chất nào của kim loại sodium được sử dụng phổ biến làm bột nở trong công nghiệp thực phẩm và làm thuốc giảm đau dạ dày?",
+      options: ["A. Sodium carbonate (Na₂CO₃)", "B. Sodium hydroxide (NaOH)", "C. Sodium chloride (NaCl)", "D. Sodium hydrogencarbonate (NaHCO₃)"],
+      correct: 3 // D
+    }
+  ],
+  "HẮC BÁO CHIẾN BINH": [
+    {
+      id: "t4_s1", title: "TRẠM 1: KHỞI NGUỒN", type: "Đếm mệnh đề",
+      story: "Chiến binh bóng đêm phân tích cấu trúc hạt nhân và electron.",
+      question: "Cho các phát biểu sau về cấu tạo nguyên tử kim loại kiềm:",
+      statements: [
+        "(a) Các nguyên tử kim loại kiềm đều có 1 electron ở lớp ngoài cùng.",
+        "(b) Trong các hợp chất, số oxi hóa đặc trưng của kim loại kiềm là +1.",
+        "(c) Năng lượng ion hóa thứ nhất của kim loại kiềm lớn nhất so với các nguyên tố cùng chu kì.",
+        "(d) Lớp electron ngoài cùng của nguyên tử kim loại kiềm rất dễ bị tách ra."
+      ],
+      ask: "Số phát biểu ĐÚNG là:",
+      options: ["A. 1", "B. 2", "C. 3", "D. 4"],
+      correct: 2 // C. 3 (a, b, d đúng)
+    },
+    {
+      id: "t4_s2", title: "TRẠM 2: BẢN CHẤT", type: "Trắc nghiệm",
+      story: "Phân tích long mạch hạt nhân. Nguyên nhân chính tạo nên sức mạnh?",
+      question: "Nguyên nhân chủ yếu làm cho các kim loại kiềm có tính khử rất mạnh là do:",
+      options: ["A. Năng lượng ion hóa thứ nhất rất lớn", "B. Năng lượng ion hóa thứ nhất nhỏ, electron dễ bị mất", "C. Cấu trúc mạng tinh thể rất bền vững", "D. Khối lượng riêng của nguyên tử nhỏ"],
+      correct: 1 // B
+    },
+    {
+      id: "t4_s3", title: "TRẠM 3: BÙNG NỔ", type: "Trắc nghiệm",
+      story: "Cảnh báo phản ứng mãnh liệt. Sản phẩm tạo thành là gì?",
+      question: "Sản phẩm chính của phản ứng giữa kim loại sodium (Na) và nước (H₂O) ở nhiệt độ thường là:",
+      options: ["A. Na₂O và H₂", "B. NaOH và O₂", "C. NaOH và H₂", "D. NaH và O₂"],
+      correct: 2 // C
+    },
+    {
+      id: "t4_s4", title: "TRẠM 4: ĐỜI SỐNG", type: "Trắc nghiệm",
+      story: "Sử dụng vật chất để xây dựng tương lai. Ứng dụng phổ biến?",
+      question: "Nước Javel (chất tẩy rửa, sát trùng phổ biến) là dung dịch hỗn hợp của hai hợp chất nào sau đây?",
+      options: ["A. NaCl và NaClO₃", "B. NaCl và NaClO", "C. KCl và KClO", "D. Na₂CO₃ và NaCl"],
+      correct: 1 // B
+    }
+  ]
+};
+
+// --- AUDIO UTILS ---
+const playSound = (type) => {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+    
+    osc.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    const now = ctx.currentTime;
+
+    if (type === 'correct') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.1);
+      osc.frequency.exponentialRampToValueAtTime(1760, now + 0.3);
+      gainNode.gain.setValueAtTime(0.1, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+      osc.start();
+      osc.stop(now + 0.5);
+    } else if (type === 'wrong') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(100, now);
+      osc.frequency.linearRampToValueAtTime(50, now + 0.3);
+      gainNode.gain.setValueAtTime(0.2, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+      osc.start();
+      osc.stop(now + 0.4);
+    } else if (type === 'warp') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(100, now);
+      osc.frequency.exponentialRampToValueAtTime(2000, now + 0.5);
+      gainNode.gain.setValueAtTime(0.05, now);
+      gainNode.gain.linearRampToValueAtTime(0, now + 0.5);
+      osc.start();
+      osc.stop(now + 0.5);
+    } else if (type === 'click') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(800, now);
+      gainNode.gain.setValueAtTime(0.05, now);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+      osc.start();
+      osc.stop(now + 0.05);
+    }
+  } catch (e) {
+    console.error("Audio error", e);
+  }
+};
+
+// --- FIREBASE INIT ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// --- COMPONENTS ---
+
+// 1. STAR BACKGROUND EFFECT
+const StarField = () => {
+  return (
+    <div className="fixed inset-0 overflow-hidden pointer-events-none z-0 bg-slate-900">
+      {[...Array(80)].map((_, i) => (
+        <div
+          key={i}
+          className="absolute bg-cyan-100 rounded-full opacity-60 animate-pulse shadow-[0_0_5px_white]"
+          style={{
+            width: Math.random() * 3 + 'px',
+            height: Math.random() * 3 + 'px',
+            top: Math.random() * 100 + 'vh',
+            left: Math.random() * 100 + 'vw',
+            animationDuration: Math.random() * 3 + 2 + 's'
+          }}
+        />
+      ))}
+      <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_20%_30%,rgba(6,182,212,0.15),transparent_40%)]"></div>
+      <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_80%_70%,rgba(168,85,247,0.15),transparent_40%)]"></div>
+    </div>
+  );
+};
+
+// 2. MAIN APP
+export default function TimeTravelQuiz() {
+  const [user, setUser] = useState(null);
+  const [role, setRole] = useState(null); 
+  const [team, setTeam] = useState(null); 
+  
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  if (!user) return <div className="min-h-screen flex items-center justify-center bg-slate-900 text-cyan-400 font-mono tracking-widest text-xl">ĐANG KẾT NỐI VỆ TINH...</div>;
+
+  if (!role) {
+    return <RoleSelection onSelectRole={setRole} />;
+  }
+
+  if (role === 'teacher') {
+    return <TeacherDashboard user={user} onBack={() => setRole(null)} />;
+  }
+
+  if (role === 'student') {
+    if (!team) return <TeamSelection onSelectTeam={setTeam} onBack={() => setRole(null)} />;
+    return <GameInterface user={user} team={team} onBack={() => { setTeam(null); }} />;
+  }
+
+  return null;
+}
+
+// 3. ROLE SELECTION
+const RoleSelection = ({ onSelectRole }) => (
+  <div className="min-h-screen flex items-center justify-center p-4 font-sans relative overflow-hidden">
+    <StarField />
+    <div className="relative z-10 w-full max-w-5xl flex flex-col items-center">
+      
+      <div className="relative mb-16 text-center group perspective-1000">
+         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-cyan-500/20 blur-[100px] rounded-full"></div>
+         
+         <div className="relative transform transition-transform duration-500 hover:scale-105">
+           <h1 className="text-6xl md:text-9xl font-black tracking-tighter" style={{ lineHeight: 0.9 }}>
+             <span className="block" 
+                style={{
+                  background: 'linear-gradient(180deg, #e0f2fe 0%, #38bdf8 45%, #0284c7 55%, #0ea5e9 100%)',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  filter: 'drop-shadow(0px 4px 0px #0369a1) drop-shadow(0px 8px 10px rgba(0,0,0,0.3))',
+                  paddingBottom: '0.1em'
+                }}>
+               CUỘC ĐUA
+             </span>
+           </h1>
+           
+           <h1 className="text-5xl md:text-8xl font-black tracking-tighter" style={{ lineHeight: 1 }}>
+              <span className="block"
+                style={{
+                  background: 'linear-gradient(180deg, #fef9c3 0%, #facc15 30%, #a16207 50%, #facc15 70%, #fef08a 100%)',
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                  filter: 'drop-shadow(0px 4px 0px #854d0e) drop-shadow(0px 8px 20px rgba(234, 179, 8, 0.4))'
+                }}>
+                XUYÊN KHÔNG
+              </span>
+           </h1>
+         </div>
+      </div>
+
+      <div className="bg-slate-900/60 backdrop-blur-xl p-8 rounded-3xl border border-white/10 w-full max-w-4xl text-center shadow-[0_0_50px_rgba(6,182,212,0.1)]">
+        <h2 className="text-xl md:text-2xl text-cyan-200 mb-8 font-bold tracking-widest uppercase inline-block px-8 py-2 border-b-2 border-cyan-500/50">
+          Chủ đề: Nguyên Tố Nhóm IA
+        </h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 px-4">
+          <button
+            onClick={() => { playSound('click'); onSelectRole('student'); }}
+            className="group relative h-48 rounded-2xl transition-all hover:scale-105 active:scale-95"
+          >
+            <div className="absolute inset-0 bg-gradient-to-b from-blue-600 to-blue-900 rounded-2xl transform translate-y-2 translate-x-0 group-hover:translate-y-3 shadow-[0_20px_40px_rgba(0,0,0,0.5)]"></div>
+            <div className="absolute inset-0 bg-gradient-to-b from-cyan-400 to-blue-600 rounded-2xl flex flex-col items-center justify-center border-t-2 border-white/40 shadow-[inset_0_2px_15px_rgba(255,255,255,0.4)] overflow-hidden">
+                <div className="absolute -top-[50%] -left-[50%] w-[200%] h-[200%] bg-white/10 rotate-45 transform translate-y-full group-hover:translate-y-0 transition-transform duration-700"></div>
+                
+                <Users size={56} className="mb-3 text-white drop-shadow-lg" />
+                <div className="text-3xl font-black text-white uppercase tracking-wider drop-shadow-md">Phi Hành Đoàn</div>
+                <div className="text-cyan-100 font-bold mt-1 bg-blue-800/50 px-4 py-1 rounded-full text-sm">Vào Nhiệm Vụ</div>
+            </div>
+          </button>
+          
+          <button
+            onClick={() => { playSound('click'); onSelectRole('teacher'); }}
+            className="group relative h-48 rounded-2xl transition-all hover:scale-105 active:scale-95"
+          >
+            <div className="absolute inset-0 bg-gradient-to-b from-purple-700 to-fuchsia-900 rounded-2xl transform translate-y-2 translate-x-0 group-hover:translate-y-3 shadow-[0_20px_40px_rgba(0,0,0,0.5)]"></div>
+            <div className="absolute inset-0 bg-gradient-to-b from-fuchsia-400 to-purple-700 rounded-2xl flex flex-col items-center justify-center border-t-2 border-white/40 shadow-[inset_0_2px_15px_rgba(255,255,255,0.4)] overflow-hidden">
+                <div className="absolute -top-[50%] -left-[50%] w-[200%] h-[200%] bg-white/10 rotate-45 transform translate-y-full group-hover:translate-y-0 transition-transform duration-700"></div>
+
+                <BarChart2 size={56} className="mb-3 text-white drop-shadow-lg" />
+                <div className="text-3xl font-black text-white uppercase tracking-wider drop-shadow-md">Trung Tâm</div>
+                <div className="text-purple-100 font-bold mt-1 bg-purple-900/50 px-4 py-1 rounded-full text-sm">Chỉ Huy & Theo Dõi</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+// 4. TEAM SELECTION
+const TeamSelection = ({ onSelectTeam, onBack }) => (
+  <div className="min-h-screen flex items-center justify-center p-4 font-sans relative">
+    <StarField />
+    <div className="relative z-10 bg-slate-900/50 backdrop-blur-xl p-8 rounded-3xl border border-white/10 max-w-5xl w-full shadow-2xl">
+      <h2 className="text-4xl font-black text-white text-center mb-10 uppercase tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.5)]">Chọn Linh Vật</h2>
+      <div className="grid grid-cols-2 gap-8">
+        {[
+            { name: "PHƯỢNG HOÀNG LỬA", group: "Tổ 1", color: "from-red-500 to-orange-600", shadow: "shadow-red-500/40", icon: <Flame size={32} className="text-white"/> },
+            { name: "BẠCH LONG VƯƠNG", group: "Tổ 2", color: "from-blue-500 to-cyan-600", shadow: "shadow-blue-500/40", icon: <CloudLightning size={32} className="text-white"/> },
+            { name: "KỲ LÂN SẤM SÉT", group: "Tổ 3", color: "from-yellow-400 to-orange-500", shadow: "shadow-yellow-500/40", icon: <Zap size={32} className="text-white"/> },
+            { name: "HẮC BÁO CHIẾN BINH", group: "Tổ 4", color: "from-purple-600 to-indigo-600", shadow: "shadow-purple-500/40", icon: <Shield size={32} className="text-white"/> }
+        ].map((t, i) => (
+          <button
+            key={t.name}
+            onClick={() => { playSound('click'); onSelectTeam(t.name); }}
+            className="group relative h-32 rounded-xl transition-all hover:scale-[1.02] active:scale-95"
+          >
+            <div className={`absolute inset-0 bg-gradient-to-br ${t.color} brightness-75 rounded-xl transform translate-y-2 group-hover:translate-y-3 ${t.shadow} shadow-lg`}></div>
+            <div className={`absolute inset-0 bg-gradient-to-br ${t.color} rounded-xl flex items-center justify-center gap-4 border-t border-white/40 shadow-[inset_0_2px_20px_rgba(255,255,255,0.2)]`}>
+               <div className="bg-white/20 p-3 rounded-full backdrop-blur-sm">
+                  {t.icon}
+               </div>
+               <div className="text-center">
+                 <div className="text-2xl md:text-3xl font-black text-white tracking-wider drop-shadow-md">{t.name}</div>
+                 <div className="text-white/80 font-bold text-lg uppercase tracking-widest mt-1">({t.group})</div>
+               </div>
+            </div>
+          </button>
+        ))}
+      </div>
+      <button onClick={onBack} className="mt-10 text-slate-400 hover:text-white w-full text-center font-bold tracking-widest transition-colors">TRỞ VỀ TRẠM GỐC</button>
+    </div>
+  </div>
+);
+
+// 5. GAME INTERFACE
+const GameInterface = ({ user, team, onBack }) => {
+  // Persistence states
+  const [stationIndex, setStationIndex] = useState(() => {
+    const saved = localStorage.getItem(`timetravel_${team}_index_v6`);
+    return saved ? parseInt(saved) : 0;
+  });
+  const [score, setScore] = useState(() => {
+    const saved = localStorage.getItem(`timetravel_${team}_score_v6`);
+    return saved ? parseFloat(saved) : 0;
+  });
+  const [stats, setStats] = useState(() => {
+    const saved = localStorage.getItem(`timetravel_${team}_stats_v6`);
+    return saved ? JSON.parse(saved) : { correct: 0, wrong: 0, totalTime: 0 };
+  });
+
+  const [showIntro, setShowIntro] = useState(stationIndex === 0 && score === 0);
+  const [gameState, setGameState] = useState('playing'); 
+  const [timer, setTimer] = useState(60); 
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [isAnswered, setIsAnswered] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
+  const [pointsGained, setPointsGained] = useState(0);
+
+  useEffect(() => {
+    localStorage.setItem(`timetravel_${team}_index_v6`, stationIndex.toString());
+    localStorage.setItem(`timetravel_${team}_score_v6`, score.toString());
+    localStorage.setItem(`timetravel_${team}_stats_v6`, JSON.stringify(stats));
+  }, [stationIndex, score, stats, team]);
+
+  useEffect(() => {
+    if (gameState !== 'playing' || isAnswered || showIntro) return;
+    const interval = setInterval(() => {
+      setTimer(prev => {
+        if (prev <= 0) {
+          handleAnswer(-1);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [gameState, isAnswered, showIntro]);
+
+  const toggleFullScreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen();
+      setIsFullScreen(true);
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen();
+        setIsFullScreen(false);
+      }
+    }
+  };
+
+  const handleStartMission = () => {
+    playSound('warp');
+    setShowIntro(false);
+    setTimer(60); 
+  };
+
+  const handleAnswer = (optionIndex) => {
+    if (isAnswered) return;
+    setIsAnswered(true);
+    
+    const teamQuestions = TEAM_DATA[team];
+    const currentQ = teamQuestions[stationIndex];
+    const isCorrect = optionIndex === currentQ.correct;
+    
+    let points = 0;
+    if (isCorrect) {
+      playSound('correct');
+      // Logic tính điểm mới: Câu đúng đầu tiên được 8.5đ, các câu đúng tiếp theo mỗi câu +0.5đ
+      points = stats.correct === 0 ? 8.5 : 0.5; 
+      setStats(prev => ({ ...prev, correct: prev.correct + 1 }));
+    } else {
+      playSound('wrong');
+      // Trả lời sai không được cộng điểm (0đ), để tổng sai cả 4 câu là 0 điểm.
+      points = 0; 
+      setStats(prev => ({ ...prev, wrong: prev.wrong + 1 }));
+    }
+
+    setScore(prev => prev + points);
+    setPointsGained(points);
+    setSelectedOption(optionIndex);
+  };
+
+  const nextStation = () => {
+    const teamQuestions = TEAM_DATA[team];
+    if (stationIndex < teamQuestions.length - 1) {
+      playSound('warp');
+      setStationIndex(prev => prev + 1);
+      setTimer(60); 
+      setIsAnswered(false);
+      setSelectedOption(null);
+      setPointsGained(0);
+    } else {
+      finishGame();
+    }
+  };
+
+  const finishGame = async () => {
+    setGameState('finished');
+    playSound('correct');
+    
+    localStorage.removeItem(`timetravel_${team}_index_v6`);
+    localStorage.removeItem(`timetravel_${team}_score_v6`);
+    localStorage.removeItem(`timetravel_${team}_stats_v6`);
+
+    if (user) {
+      const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'scoreboard_timetravel_v6', `score_${team}`);
+      await setDoc(docRef, {
+        teamName: team,
+        score: score,
+        finalScore: score,
+        correctCount: stats.correct,
+        timestamp: Date.now()
+      });
+    }
+  };
+
+  // --- RENDERING ---
+
+  if (showIntro) {
+    return (
+      <div className="h-screen w-full bg-slate-900 text-white flex flex-col items-center justify-center p-8 relative overflow-hidden font-mono">
+        <StarField />
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+          className="max-w-4xl bg-slate-900/80 backdrop-blur-xl border border-cyan-500/50 p-12 rounded-3xl relative z-10 text-center shadow-[0_0_80px_rgba(6,182,212,0.2)]"
+        >
+          <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900 p-4 rounded-full border border-cyan-500 shadow-[0_0_20px_rgba(6,182,212,0.5)]">
+             <Globe className="w-16 h-16 text-cyan-400 animate-pulse" />
+          </div>
+          <h1 className="text-4xl font-black text-white mt-8 mb-6 uppercase tracking-widest drop-shadow-md">Nhiệm Vụ Tối Mật</h1>
+          <div className="text-lg md:text-xl leading-relaxed text-cyan-100 mb-6 font-sans">
+            "Chào mừng các chiến binh <span className="text-yellow-400 font-bold text-2xl uppercase">{team}</span>. <br/><br/>
+            Hành trình này gồm <span className="text-white font-bold">4 Trạm Không Gian</span>. Mỗi trạm có 1 thử thách phân tích dữ liệu lý thuyết.<br/>
+            Cơ chế tính điểm: Đúng 1 câu được <span className="text-green-400 font-bold">8.5đ</span>, 2 câu <span className="text-green-400 font-bold">9.0đ</span>, 3 câu <span className="text-green-400 font-bold">9.5đ</span>, đúng cả 4 câu đạt <span className="text-green-400 font-bold">10đ</span> tối đa. Sai không có điểm.<br/>
+            Thời gian mỗi trạm: 60s."
+          </div>
+          
+          <button 
+            onClick={handleStartMission}
+            className="group relative h-16 w-64 mx-auto rounded-full transition-all hover:scale-105 active:scale-95"
+          >
+             <div className="absolute inset-0 bg-cyan-700 rounded-full transform translate-y-1"></div>
+             <div className="absolute inset-0 bg-gradient-to-r from-cyan-400 to-blue-500 rounded-full flex items-center justify-center gap-3 border-t border-white/30 shadow-lg">
+                <Rocket className="text-white" />
+                <span className="font-black text-xl text-white uppercase tracking-wider">Kích Hoạt</span>
+             </div>
+          </button>
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (gameState === 'finished') {
+    return (
+      <div className="h-screen w-full bg-slate-900 flex flex-col items-center justify-center p-6 relative font-sans text-center">
+        <StarField />
+        <motion.div 
+          initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+          className="relative z-10 bg-slate-800/90 backdrop-blur-xl border-2 border-yellow-500/50 p-12 rounded-[3rem] max-w-3xl w-full shadow-[0_0_100px_rgba(234,179,8,0.3)]"
+        >
+            <div className="absolute -top-12 left-1/2 -translate-x-1/2 bg-gradient-to-br from-yellow-400 to-orange-500 p-6 rounded-full shadow-lg">
+                <Trophy size={64} className="text-white" />
+            </div>
+            
+            <h2 className="text-4xl font-black text-white mt-8 mb-4 uppercase tracking-widest">Nhiệm Vụ Hoàn Tất</h2>
+            <p className="text-3xl text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-orange-500 font-black mb-10">{team}</p>
+            
+            <div className="bg-slate-900/60 p-8 rounded-2xl border border-white/10 mb-10 shadow-inner">
+               <div className="text-sm text-slate-400 uppercase tracking-widest mb-4">Mảnh ghép bí mật đã mở</div>
+               <div className="text-4xl md:text-5xl font-black text-white drop-shadow-[0_0_15px_rgba(255,255,255,0.8)] animate-pulse">
+                 KIM LOẠI KIỀM <br/> <span className="text-yellow-400">TÍNH KHỬ MẠNH</span>
+               </div>
+            </div>
+            
+            <div className="flex justify-center items-end gap-2 mb-10">
+               <span className="text-8xl font-black text-white drop-shadow-xl">{score}</span>
+               <span className="text-2xl font-bold text-slate-400 mb-4">điểm / 10</span>
+            </div>
+
+            <div className="flex gap-6 justify-center">
+              <button onClick={() => window.location.reload()} className="bg-slate-700 hover:bg-slate-600 px-8 py-4 rounded-xl font-bold text-white flex gap-2 items-center shadow-lg transition-transform hover:-translate-y-1">
+                 <RotateCcw size={20}/> Chơi Lại
+              </button>
+              <button onClick={onBack} className="bg-gradient-to-r from-red-500 to-pink-600 px-8 py-4 rounded-xl font-bold text-white shadow-lg transition-transform hover:-translate-y-1">
+                 Thoát
+              </button>
+            </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  const teamQuestions = TEAM_DATA[team];
+  const currentQ = teamQuestions[stationIndex];
+  
+  return (
+    <div className="h-screen w-full bg-slate-950 text-white flex flex-col relative overflow-hidden font-sans">
+      <StarField />
+      
+      <div className="relative z-20 bg-slate-900/60 backdrop-blur-md border-b border-white/10 p-4 flex justify-between items-center shadow-lg">
+        <div className="flex items-center gap-4">
+            <div className="bg-gradient-to-r from-cyan-600 to-blue-600 px-6 py-2 rounded-lg font-black font-mono tracking-wider shadow-lg border border-white/20">
+                {team}
+            </div>
+            <div className="flex items-center gap-2 bg-slate-800/50 px-4 py-2 rounded-lg border border-white/10">
+               <ListChecks size={16} className={currentQ.type === "Đếm mệnh đề" ? "text-orange-400" : "text-emerald-400"}/>
+               <span className={`font-bold text-sm hidden md:inline uppercase tracking-widest ${currentQ.type === "Đếm mệnh đề" ? "text-orange-400 animate-pulse" : "text-emerald-400"}`}>
+                  {currentQ.type}
+               </span>
+            </div>
+        </div>
+        
+        <div className="absolute left-1/2 -translate-x-1/2 top-4 hidden md:flex">
+             <div className="bg-slate-800/80 px-8 py-2 rounded-full border border-cyan-500/30 flex items-center gap-3 shadow-[0_0_20px_rgba(6,182,212,0.2)]">
+                <Clock className={`${timer < 10 ? 'text-red-500 animate-pulse' : 'text-cyan-400'}`} />
+                <span className={`font-mono text-3xl font-bold ${timer < 10 ? 'text-red-500' : 'text-white'}`}>{timer}</span>
+             </div>
+        </div>
+        
+        <div className="flex items-center gap-4">
+            <div className="bg-yellow-500/20 text-yellow-400 px-4 py-2 rounded-lg font-black flex items-center gap-2 border border-yellow-500/50">
+               <Star size={18} className="fill-yellow-400" /> {score} đ
+            </div>
+            <button onClick={toggleFullScreen} className="text-slate-400 hover:text-white bg-slate-800 p-2 rounded-lg hover:bg-slate-700 transition-colors">
+               {isFullScreen ? <Minimize /> : <Maximize />}
+            </button>
+        </div>
+      </div>
+
+      {/* MỞ RỘNG TOÀN MÀN HÌNH: Đổi max-w-6xl thành max-w-[98%] */}
+      <div className="flex-1 flex flex-col relative z-10 p-4 md:p-6 max-w-[98%] mx-auto w-full">
+         
+         <div className="mb-3 text-center">
+            <div className="inline-flex items-center gap-3 text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-white font-black text-2xl md:text-4xl uppercase tracking-[0.1em] mb-2 drop-shadow-[0_0_10px_rgba(34,211,238,0.5)]">
+               <Atom className="text-cyan-400 animate-spin-slow w-8 h-8 md:w-10 md:h-10" /> {currentQ.title}
+            </div>
+            {/* Ẩn bớt story trên mobile để tiết kiệm diện tích, làm chữ to hơn trên desktop */}
+            <motion.div 
+               key={currentQ.id}
+               initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+               className="bg-slate-800/50 backdrop-blur-sm border-l-4 border-cyan-500 py-2 px-6 max-w-5xl mx-auto text-left md:text-center rounded-r-xl hidden md:block"
+            >
+               <p className="text-cyan-100 italic text-lg md:text-xl font-light">"{currentQ.story}"</p>
+            </motion.div>
+         </div>
+
+         {/* KHUNG CÂU HỎI: Chữ khổng lồ */}
+         <motion.div 
+            key={stationIndex}
+            initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+            className={`bg-white border-4 ${currentQ.statements ? "border-orange-500" : "border-cyan-500"} rounded-3xl p-6 md:p-10 text-left mb-6 shadow-[0_10px_40px_rgba(0,0,0,0.4)] flex-1 relative overflow-hidden flex flex-col justify-center`}
+         >
+            <div className={`absolute top-0 left-0 w-full h-3 bg-gradient-to-r ${currentQ.statements ? "from-orange-400 via-red-500 to-orange-400" : "from-cyan-400 via-blue-500 to-cyan-400"}`}></div>
+            
+            {/* Câu hỏi siêu to: text-3xl -> text-6xl */}
+            <h3 className={`text-3xl md:text-5xl lg:text-6xl font-black text-slate-900 ${currentQ.statements ? "mb-6 border-b-4 border-slate-100 pb-6 leading-tight" : "text-center leading-tight md:leading-snug"}`}>
+              {currentQ.question}
+            </h3>
+            
+            {currentQ.statements && (
+              <>
+                <div className="flex-1 overflow-y-auto pr-4 space-y-4 mb-6 mt-2">
+                   {currentQ.statements.map((stmt, sIdx) => (
+                      <div key={sIdx} className="flex items-start gap-4 bg-slate-50 p-4 md:p-6 rounded-2xl border-2 border-slate-100 shadow-sm hover:border-cyan-300 transition-colors">
+                         <CheckSquare className="text-cyan-500 mt-1 md:mt-2 flex-shrink-0 w-8 h-8" />
+                         {/* Mệnh đề siêu to: text-lg -> text-3xl */}
+                         <span className="text-xl md:text-3xl lg:text-4xl text-slate-800 font-bold leading-relaxed">{stmt}</span>
+                      </div>
+                   ))}
+                </div>
+
+                <div className="text-3xl md:text-4xl lg:text-5xl font-black text-blue-700 bg-blue-50/80 p-6 rounded-2xl text-center border-2 border-blue-200 shadow-inner">
+                   {currentQ.ask}
+                </div>
+              </>
+            )}
+         </motion.div>
+
+         {/* LƯỚI ĐÁP ÁN: To hơn, viền nổi bật hơn */}
+         <div className={`grid ${currentQ.statements ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-1 md:grid-cols-2'} gap-4 md:gap-6 pb-24`}>
+            {currentQ.options.map((opt, idx) => {
+               let containerClass = "group relative w-full rounded-2xl transition-all duration-150 active:scale-95 cursor-pointer ";
+               
+               // Tăng chiều cao của nút
+               containerClass += currentQ.statements ? "h-24 md:h-32" : "h-28 md:h-36"; 
+
+               let surfaceClass = "absolute inset-0 rounded-2xl flex items-center justify-center border-t-2 border-white/20 shadow-[inset_0_2px_15px_rgba(255,255,255,0.2)] transition-transform duration-150 ";
+               let depthClass = "absolute inset-0 rounded-2xl transform translate-y-2 md:translate-y-3 transition-transform duration-150 ";
+               
+               if (isAnswered) {
+                  if (idx === currentQ.correct) {
+                     depthClass += "bg-emerald-800 translate-y-2 md:translate-y-3";
+                     surfaceClass += "bg-gradient-to-br from-emerald-500 to-emerald-700 translate-y-0 shadow-[0_0_40px_rgba(16,185,129,0.7)] border-4 border-emerald-300";
+                  } else if (idx === selectedOption) {
+                     depthClass += "bg-red-900 translate-y-2 md:translate-y-3";
+                     surfaceClass += "bg-slate-800 border-2 border-red-500 text-red-400 translate-y-0 opacity-90";
+                  } else {
+                     depthClass += "bg-slate-900";
+                     surfaceClass += "bg-slate-800/60 opacity-40 translate-y-0";
+                  }
+               } else {
+                  depthClass += "bg-slate-900 group-hover:translate-y-4";
+                  surfaceClass += "bg-gradient-to-br from-slate-700 to-slate-800 group-hover:from-cyan-800 group-hover:to-blue-900 group-hover:translate-y-1";
+               }
+
+               return (
+                  <button 
+                     key={idx} 
+                     onClick={() => handleAnswer(idx)}
+                     disabled={isAnswered}
+                     className={containerClass}
+                  >
+                     <div className={depthClass}></div>
+                     <div className={surfaceClass}>
+                        {/* Font chữ đáp án siêu to */}
+                        <div className={`font-black text-white drop-shadow-lg px-6 w-full ${currentQ.statements ? "text-4xl md:text-5xl text-center" : "text-2xl md:text-4xl lg:text-5xl text-left leading-snug"}`}>
+                           {opt}
+                        </div>
+                     </div>
+                  </button>
+               )
+            })}
+         </div>
+
+         <div className="absolute bottom-6 right-8 z-50">
+            <button 
+               onClick={nextStation}
+               disabled={!isAnswered}
+               className={`group relative h-16 w-56 rounded-full transition-all duration-200 active:scale-95
+                  ${!isAnswered ? 'opacity-0 pointer-events-none translate-y-10' : 'opacity-100 translate-y-0'}
+               `}
+            >
+               <div className="absolute inset-0 bg-cyan-800 rounded-full transform translate-y-2 group-hover:translate-y-3 shadow-xl"></div>
+               <div className="absolute inset-0 bg-gradient-to-r from-cyan-400 to-blue-500 rounded-full flex items-center justify-center gap-2 border-t border-white/40 shadow-inner group-hover:translate-y-1">
+                  <span className="font-black text-lg text-white uppercase tracking-widest">
+                     {stationIndex === teamQuestions.length - 1 ? 'MỞ ĐÍCH ĐẾN' : 'TIẾP TỤC'}
+                  </span>
+                  {stationIndex === teamQuestions.length - 1 ? <Unlock size={20} className="text-white" /> : <ChevronRight size={20} className="text-white" />}
+               </div>
+            </button>
+         </div>
+
+         <AnimatePresence>
+            {pointsGained !== 0 && (
+               <motion.div 
+                  initial={{ opacity: 0, scale: 0.5, y: 0 }} 
+                  animate={{ opacity: 1, scale: 1.5, y: -50 }} 
+                  exit={{ opacity: 0 }}
+                  className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none"
+               >
+                  <div className={`text-9xl font-black ${pointsGained > 0 ? 'text-white stroke-cyan-500 drop-shadow-[0_0_30px_#06b6d4]' : 'text-red-500'} font-mono`}>
+                     {pointsGained > 0 ? `+${pointsGained}` : pointsGained}
+                  </div>
+               </motion.div>
+            )}
+         </AnimatePresence>
+      </div>
+    </div>
+  );
+};
+
+// 6. TEACHER DASHBOARD
+const TeacherDashboard = ({ user, onBack }) => {
+  const [teamScores, setTeamScores] = useState([]);
+
+  useEffect(() => {
+    if (!user) return;
+    const collectionRef = collection(db, 'artifacts', appId, 'public', 'data', 'scoreboard_timetravel_v6');
+    const unsub = onSnapshot(collectionRef, (snapshot) => {
+      const scores = [];
+      snapshot.forEach(doc => {
+          if (doc.id.startsWith('score_')) scores.push(doc.data());
+      });
+      scores.sort((a, b) => b.score - a.score);
+      setTeamScores(scores);
+    });
+    return () => unsub();
+  }, [user]);
+
+  return (
+    <div className="min-h-screen bg-slate-950 p-8 font-sans relative text-white">
+      <StarField />
+      <div className="relative z-10 max-w-7xl mx-auto">
+         <div className="flex justify-between items-center mb-16 border-b border-cyan-500/30 pb-6">
+            <button onClick={onBack} className="text-cyan-400 hover:text-white flex items-center gap-2 font-bold px-4 py-2 rounded-lg hover:bg-white/10 transition-colors">← TRẠM GỐC</button>
+            <div className="text-center">
+                <h1 className="text-4xl font-black text-white uppercase tracking-[0.2em] mb-1">
+                   Trung Tâm Chỉ Huy
+                </h1>
+                <div className="text-cyan-500 text-sm tracking-widest">REAL-TIME DATA STREAM</div>
+            </div>
+            <div className="w-32"></div>
+         </div>
+
+         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+            {teamScores.map((team, index) => (
+               <div key={index} className="group relative bg-slate-900 border border-cyan-500/20 p-8 rounded-2xl overflow-hidden hover:border-cyan-400/50 transition-colors">
+                  <div className="absolute -inset-1 bg-gradient-to-r from-cyan-500 to-purple-600 opacity-20 blur transition duration-1000 group-hover:opacity-50"></div>
+                  
+                  <div className="relative z-10">
+                      <div className="flex justify-between items-start mb-4">
+                          <span className="text-slate-400 text-xs font-bold uppercase tracking-widest">Phi đội {index + 1}</span>
+                          {index === 0 && <Star className="text-yellow-400 fill-yellow-400 animate-pulse" size={20} />}
+                      </div>
+                      
+                      <div className="text-2xl font-black text-white mb-6 uppercase tracking-tight h-16">{team.teamName}</div>
+                      
+                      <div className="flex items-baseline gap-2 mb-6">
+                         <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-400">{team.score}</span>
+                         <span className="text-sm text-cyan-600 font-bold uppercase">/ 10</span>
+                      </div>
+                      
+                      <div className="relative w-full bg-slate-800 h-3 rounded-full overflow-hidden mb-2">
+                         <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-cyan-400 to-purple-500 transition-all duration-1000" style={{ width: `${(team.correctCount / 4) * 100}%` }}></div>
+                      </div>
+                      <div className="text-xs text-slate-500 text-right font-mono">TIẾN ĐỘ NHIỆM VỤ: {team.correctCount}/4</div>
+                  </div>
+               </div>
+            ))}
+            {teamScores.length === 0 && (
+               <div className="col-span-4 text-center py-32 text-slate-600 border-2 border-dashed border-slate-800 rounded-3xl text-xl font-bold tracking-widest uppercase">
+                  ĐANG CHỜ TÍN HIỆU TỪ CÁC PHI ĐỘI...
+               </div>
+            )}
+         </div>
+      </div>
+    </div>
+  );
+};
